@@ -1,0 +1,56 @@
+<div style="font-size:16px; opacity:.6;">{{Subdeck}}</div>
+<div class="frage" style="font-size:32px;">{{Vorderseite}}</div>
+<hr>
+<div id="raw-answers" style="display:none;">{{Rückseite}}</div>
+<div id="solutions" style="font-size:22px; line-height:1.8;"></div>
+
+<script>
+(function () {
+    const tmp = document.createElement("div");
+    tmp.innerHTML = document.getElementById("raw-answers").innerHTML
+        .replace(/<br\s*\/?>/gi, "\n").replace(/<\/?(div|p|li)[^>]*>/gi, "\n");
+    let found = new Set();
+    try { found = new Set(JSON.parse(sessionStorage.getItem("anki_step_result") || "[]")); } catch (e) {}
+
+    tmp.textContent.split("\n").map(s => s.trim()).filter(Boolean).forEach((line, i) => {
+        const alts = line.split("|").map(a => a.split(";").map(s => s.trim()).filter(Boolean));
+        const solved = alts.some((a, j) => a.every((f, k) => found.has(i + "." + j + "." + k)));
+        const row = document.createElement("div");
+        alts.forEach((a, j) => {
+            if (j) row.append(" | ");
+            a.forEach((f, k) => {
+                if (k) row.append("; ");
+                const ok = found.has(i + "." + j + "." + k);
+                const span = document.createElement("span");
+                span.textContent = (ok ? "✓ " : solved ? "" : "✗ ") + f.replace(/[{}]/g, "");
+                span.style.color = ok ? "#16803c" : solved ? "gray" : "#d93025";
+                row.appendChild(span);
+            });
+        });
+        document.getElementById("solutions").appendChild(row);
+    });
+})();
+</script>
+<script>
+(function () {
+    const flags = { de: "🇩🇪", en: "🇬🇧", fr: "🇫🇷", es: "🇪🇸", it: "🇮🇹", la: "🏛️", ru: "🇷🇺", nl: "🇳🇱", pt: "🇵🇹", tr: "🇹🇷", pl: "🇵🇱", sv: "🇸🇪", no: "🇳🇴", da: "🇩🇰", ja: "🇯🇵", zh: "🇨🇳", ko: "🇰🇷", ar: "🇸🇦", el: "🇬🇷", cs: "🇨🇿", hr: "🇭🇷" };
+    const decks = { Englisch: "en", Französisch: "fr", Spanisch: "es", Italienisch: "it", Latein: "la", Russisch: "ru", Niederländisch: "nl", Portugiesisch: "pt", Türkisch: "tr", Polnisch: "pl", Schwedisch: "sv", Norwegisch: "no", Dänisch: "da", Japanisch: "ja", Chinesisch: "zh", Koreanisch: "ko", Arabisch: "ar", Griechisch: "el", Tschechisch: "cs", Kroatisch: "hr" };
+    const deck = decks["{{Subdeck}}"];
+    const el = document.querySelector(".frage");
+    if (!el) return;
+
+    const match = el.innerHTML.match(/\((de|en|fr|es|it|la|ru|nl|pt|tr|pl|sv|no|da|ja|zh|ko|ar|el|cs|hr)\)/i);
+    if (!match) return;
+
+    const from = match[1].toLowerCase();
+    const to = from === "de" ? deck : "de";
+
+    el.innerHTML = el.innerHTML.replace(match[0], "").trim();
+    el.style.textAlign = "center";
+
+    const richtung = document.createElement("div");
+    richtung.style.cssText = "text-align:left; font-size:22px;";
+    richtung.textContent = flags[from] + (to ? " > " + flags[to] : "");
+    el.parentNode.insertBefore(richtung, el.parentNode.firstChild);
+})();
+</script>

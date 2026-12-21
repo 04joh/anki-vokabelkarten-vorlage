@@ -1,0 +1,111 @@
+<div style="font-size:16px; opacity:.6;">{{Subdeck}}</div>
+<div class="frage" style="font-size:32px; margin-bottom:30px;">{{Vorderseite}}</div>
+<div id="raw-answers" style="display:none;">{{Rückseite}}</div>
+<div id="progress"></div>
+<div id="found-list" style="margin:15px 0;"></div>
+<input id="guess" type="text" placeholder="Antwort eingeben" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" style="font-size:22px; padding:12px; width:90%;">
+<div id="feedback" style="margin:15px;"></div>
+<button id="giveup" type="button" style="padding:12px 22px;">Aufgeben (Tab)</button>
+
+<script>
+(function () {
+    const tmp = document.createElement("div");
+    tmp.innerHTML = document.getElementById("raw-answers").innerHTML
+        .replace(/<br\s*\/?>/gi, "\n").replace(/<\/?(div|p|li)[^>]*>/gi, "\n");
+    const clean = s => s.replace(/\s+/g, " ").trim();
+    const norm = s => clean(s.normalize("NFC").toLowerCase());
+    const groups = tmp.textContent.split("\n").map(clean).filter(Boolean)
+        .map(line => line.split("|").map(alt => alt.split(";").map(clean).filter(Boolean).map(f => ({
+            ok: [f.replace(/\{[^}]*\}|\[[^\]]*\]/g, ""),
+                 f.replace(/[{}]/g, "").replace(/\[[^\]]*\]/g, "")].map(norm),
+            show: clean(f.replace(/[{}]/g, ""))
+        }))).filter(a => a.length));
+
+    const $ = id => document.getElementById(id);
+    const input = $("guess"), feedback = $("feedback");
+    const found = new Set();
+    let finished = false;
+    const solved = (g, i) => g.some((a, j) => a.every((f, k) => found.has(i + "." + j + "." + k)));
+
+    function render() {
+        $("progress").textContent = groups.filter(solved).length + " von " + groups.length + " vollständig";
+        $("found-list").textContent = "";
+        groups.forEach((g, i) => {
+            const parts = g.map((a, j) => a.some((f, k) => found.has(i + "." + j + "." + k))
+                ? a.map((f, k) => found.has(i + "." + j + "." + k) ? f.show : "_____").join("; ")
+                : null).filter(Boolean);
+            const row = document.createElement("div");
+            row.style.padding = "6px";
+            row.textContent = solved(g, i) ? "✅ " + parts.join(" | ")
+                : parts.length ? "🟨 " + parts.join(" | ")
+                : "⬜ " + (g[0].length > 1 ? g[0].length + " Formen gesucht" : "Noch nicht gefunden");
+            $("found-list").appendChild(row);
+        });
+        try { sessionStorage.setItem("anki_step_result", JSON.stringify(Array.from(found))); } catch (e) {}
+    }
+
+    function finish() {
+        if (finished) return;
+        finished = true;
+        input.disabled = true;
+        $("giveup").style.display = "none";
+        if (typeof pycmd === "function") pycmd("ans");
+        else if (typeof showAnswer === "function") showAnswer();
+        else feedback.textContent = "Tippe auf „Antwort anzeigen“.";
+    }
+
+    function check(value) {
+        let hit = 0;
+        groups.forEach((g, i) => g.forEach((a, j) => a.forEach((f, k) => {
+            if (f.ok.includes(value)) { found.add(i + "." + j + "." + k); hit++; }
+        })));
+        return hit;
+    }
+
+    input.onkeydown = e => {
+        if (e.key !== "Enter" || e.isComposing) return;
+        e.preventDefault();
+        const value = norm(input.value);
+        if (!value) return;
+        let hit = check(value);
+        if (!hit) value.split(/[,;]/).forEach(v => hit += check(norm(v)));
+        feedback.textContent = hit ? "✓ Richtig!" : "✗ Nicht richtig.";
+        feedback.style.color = hit ? "green" : "red";
+        input.value = "";
+        render();
+        if (groups.every(solved)) finish();
+    };
+    document.onkeydown = e => {
+        if (e.key === "Tab" && !finished && $("guess") === input) { e.preventDefault(); finish(); }
+    };
+    $("giveup").onclick = finish;
+
+    try { sessionStorage.removeItem("anki_step_result"); } catch (e) {}
+    if (!groups.length) { feedback.textContent = "Keine Antworten gefunden."; return; }
+    render();
+    input.focus();
+})();
+</script>
+<script>
+(function () {
+    const flags = { de: "🇩🇪", en: "🇬🇧", fr: "🇫🇷", es: "🇪🇸", it: "🇮🇹", la: "🏛️", ru: "🇷🇺", nl: "🇳🇱", pt: "🇵🇹", tr: "🇹🇷", pl: "🇵🇱", sv: "🇸🇪", no: "🇳🇴", da: "🇩🇰", ja: "🇯🇵", zh: "🇨🇳", ko: "🇰🇷", ar: "🇸🇦", el: "🇬🇷", cs: "🇨🇿", hr: "🇭🇷" };
+    const decks = { Englisch: "en", Französisch: "fr", Spanisch: "es", Italienisch: "it", Latein: "la", Russisch: "ru", Niederländisch: "nl", Portugiesisch: "pt", Türkisch: "tr", Polnisch: "pl", Schwedisch: "sv", Norwegisch: "no", Dänisch: "da", Japanisch: "ja", Chinesisch: "zh", Koreanisch: "ko", Arabisch: "ar", Griechisch: "el", Tschechisch: "cs", Kroatisch: "hr" };
+    const deck = decks["{{Subdeck}}"];
+    const el = document.querySelector(".frage");
+    if (!el) return;
+
+    const match = el.innerHTML.match(/\((de|en|fr|es|it|la|ru|nl|pt|tr|pl|sv|no|da|ja|zh|ko|ar|el|cs|hr)\)/i);
+    if (!match) return;
+
+    const from = match[1].toLowerCase();
+    const to = from === "de" ? deck : "de";
+
+    el.innerHTML = el.innerHTML.replace(match[0], "").trim();
+    el.style.textAlign = "center";
+
+    const richtung = document.createElement("div");
+    richtung.style.cssText = "text-align:left; font-size:22px;";
+    richtung.textContent = flags[from] + (to ? " > " + flags[to] : "");
+    el.parentNode.insertBefore(richtung, el.parentNode.firstChild);
+})();
+</script>

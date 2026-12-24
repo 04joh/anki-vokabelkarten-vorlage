@@ -29,12 +29,14 @@
             if (j) row.append(" | ");
             a.forEach((u, n) => {
                 if (n) row.append("; ");
-                const ok = u.every(p => has(j, p));
-                const span = document.createElement("span");
-                span.textContent = (ok ? "✓ " : solved ? "" : "✗ ")
-                    + u.map(p => p.text.replace(/[{}]/g, "")).join(" ");
-                span.style.color = ok ? "#16803c" : solved ? "gray" : "#d93025";
-                row.appendChild(span);
+                u.forEach((p, m) => {
+                    if (m) row.append(" ");
+                    const ok = has(j, p);
+                    const span = document.createElement("span");
+                    span.textContent = (ok ? "" : solved ? "" : "✗ ") + p.text.replace(/[{}]/g, "");
+                    span.style.color = ok ? "#16803c" : solved ? "gray" : "#d93025";
+                    row.appendChild(span);
+                });
             });
         });
         document.getElementById("solutions").appendChild(row);

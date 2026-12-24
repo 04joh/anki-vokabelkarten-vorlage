@@ -104,12 +104,15 @@
         const value = norm(input.value);
         if (!value) return;
         let hit = check(value);
-        if (!hit) groups.forEach(g => g.forEach(a => a.forEach((f, k) => {
-            if (!f.secret || !a[k + 1]) return;
-            f.ok.forEach(x => a[k + 1].ok.forEach(y => {
-                if (value === x + " " + y) hit += check(x) + check(y);
+        if (!hit) {
+            const rest = " " + clean(value.replace(/[.,;!?]/g, " ")) + " ";
+            groups.forEach(g => g.forEach(a => {
+                if (!a.some(f => f.secret)) return;
+                a.forEach(f => f.ok.slice(0, 2).forEach(x => {
+                    if (x && rest.includes(" " + x + " ")) hit += check(x);
+                }));
             }));
-        })));
+        }
         feedback.textContent = hit ? "✓ Richtig!" : "✗ Nicht richtig.";
         feedback.style.color = hit ? "green" : "red";
         input.value = "";

@@ -8,7 +8,7 @@ Anki-Kartentyp zum Vokabellernen mit Tippen, mehreren Antworten, Verbformen und 
 3. Den Inhalt von [Rückseite.html](Rückseite.html) in die Vorlage für die Rückseite kopieren.
 4. Unterstapel nach der Sprache benennen, z. B. `Sprachen::Schwedisch`.
 
-## Beispiel
+## Beispiel 1
 Vorderseite: `essen (de)`
 
 Rückseite:
@@ -18,13 +18,17 @@ Rückseite:
 {att} spisa [umgangssprachlich]; spisade; {har} spisat
 ```
 
+## Verwendung
 | Zeichen | Bedeutung |
 |---|---|
 | neue Zeile | weitere Pflichtantwort |
 | `;` | Formen, die alle verlangt werden |
+| `,` | Formen, die ohne Trennzeichen im Ergebnis stehen |
 | `\|` | Alternativen, eine vollständige reicht |
 | `{ }` | muss nicht getippt werden |
 | `[ ]` | Hinweis, wird nicht getippt |
+| `\| ~` | Alternative Eingabe, wird nicht angezeigt |
+| `\| ^` | Alternative Form, ausgeblendet und erst nach echter Eingabe akzeptiert |
 
 Antworten mit Enter bestätigen, Tab bedeutet Aufgeben. 
 

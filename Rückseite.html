@@ -11,19 +11,28 @@
         .replace(/<br\s*\/?>/gi, "\n").replace(/<\/?(div|p|li)[^>]*>/gi, "\n");
     let found = new Set();
     try { found = new Set(JSON.parse(sessionStorage.getItem("anki_step_result") || "[]")); } catch (e) {}
+    const comma = /,(?![^\[{]*[\]}])/, semi = /;(?![^\[{]*[\]}])/;
     tmp.textContent.split("\n").map(s => s.trim()).filter(Boolean).forEach((line, i) => {
-        const alts = line.split("|").map(a => a.trim()).filter(a => !/^[~^]/.test(a))
-            .map(a => a.split(";").map(s => s.trim()).filter(Boolean)).filter(a => a.length);
+        const alts = line.split("|").map(a => a.trim()).filter(a => a && !/^[~^]/.test(a))
+            .map(a => {
+                let k = 0;
+                return a.split(semi)
+                    .map(u => u.split(comma).map(s => s.trim()).filter(Boolean)
+                        .map(text => ({ text, k: k++ })))
+                    .filter(u => u.length);
+            });
         if (!alts.length) return;
-        const solved = alts.some((a, j) => a.every((f, k) => found.has(i + "." + j + "." + k)));
+        const has = (j, p) => found.has(i + "." + j + "." + p.k);
+        const solved = alts.some((a, j) => a.every(u => u.every(p => has(j, p))));
         const row = document.createElement("div");
         alts.forEach((a, j) => {
             if (j) row.append(" | ");
-            a.forEach((f, k) => {
-                if (k) row.append("; ");
-                const ok = found.has(i + "." + j + "." + k);
+            a.forEach((u, n) => {
+                if (n) row.append("; ");
+                const ok = u.every(p => has(j, p));
                 const span = document.createElement("span");
-                span.textContent = (ok ? "✓ " : solved ? "" : "✗ ") + f.replace(/[{}]/g, "");
+                span.textContent = (ok ? "✓ " : solved ? "" : "✗ ")
+                    + u.map(p => p.text.replace(/[{}]/g, "")).join(" ");
                 span.style.color = ok ? "#16803c" : solved ? "gray" : "#d93025";
                 row.appendChild(span);
             });

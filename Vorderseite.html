@@ -21,14 +21,21 @@
         show: clean(f.replace(/[{}]/g, "")),
         short: []
     });
+    const split = s => {
+        const t = s.split(/([;,])(?![^\[{]*[\]}])/);
+        return t.filter((x, i) => i % 2 === 0)
+            .map((x, i) => ({ text: clean(x), secret: t[2 * i + 1] === "," }))
+            .filter(x => x.text);
+    };
     const groups = tmp.textContent.split("\n").map(clean).filter(Boolean).map(line => {
         const visible = [], hidden = [], shortcuts = [];
         line.split("|").map(clean).forEach(alt => {
             if (alt.startsWith("^")) {
-                shortcuts.push(alt.slice(1).split(";").map(clean));
+                shortcuts.push(split(alt.slice(1)).map(p => p.text));
                 return;
             }
-            const forms = alt.replace(/^~/, "").split(";").map(clean).filter(Boolean).map(parseForm);
+            const forms = split(alt.replace(/^~/, ""))
+                .map(p => ({ ...parseForm(p.text), secret: p.secret }));
             if (forms.length) (alt.startsWith("~") ? hidden : visible).push(forms);
         });
         (visible[0] || []).forEach((f, k) => {
@@ -54,7 +61,8 @@
         $("found-list").textContent = "";
         groups.forEach((g, i) => {
             const parts = g.map((a, j) => a.some((f, k) => found.has(i + "." + j + "." + k))
-                ? a.map((f, k) => found.has(i + "." + j + "." + k) ? f.show : "_____").join("; ")
+                ? a.map((f, k) => (found.has(i + "." + j + "." + k) ? f.show : "_____")
+                    + (k === a.length - 1 ? "" : f.secret ? " " : "; ")).join("")
                 : null).filter(Boolean);
             const row = document.createElement("div");
             row.style.padding = "6px";
@@ -79,7 +87,7 @@
     function check(value) {
         let hit = 0;
         groups.forEach((g, i) => {
-            const started = g[0].some((f, k) => found.has(i + ".0." + k));
+            const started = g[0].some((f, k) => !f.secret && found.has(i + ".0." + k));
             g.forEach((a, j) => a.forEach((f, k) => {
                 if (f.ok.includes(value) || (started && f.short.includes(value))) {
                     found.add(i + "." + j + "." + k);
@@ -96,7 +104,12 @@
         const value = norm(input.value);
         if (!value) return;
         let hit = check(value);
-        if (!hit) value.split(/[,;]/).forEach(v => hit += check(norm(v)));
+        if (!hit) groups.forEach(g => g.forEach(a => a.forEach((f, k) => {
+            if (!f.secret || !a[k + 1]) return;
+            f.ok.forEach(x => a[k + 1].ok.forEach(y => {
+                if (value === x + " " + y) hit += check(x) + check(y);
+            }));
+        })));
         feedback.textContent = hit ? "✓ Richtig!" : "✗ Nicht richtig.";
         feedback.style.color = hit ? "green" : "red";
         input.value = "";

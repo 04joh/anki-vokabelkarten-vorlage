@@ -14,12 +14,34 @@
         .replace(/<br\s*\/?>/gi, "\n").replace(/<\/?(div|p|li)[^>]*>/gi, "\n");
     const clean = s => s.replace(/\s+/g, " ").trim();
     const norm = s => clean(s.normalize("NFC").toLowerCase());
-    const groups = tmp.textContent.split("\n").map(clean).filter(Boolean)
-        .map(line => line.split("|").map(alt => alt.split(";").map(clean).filter(Boolean).map(f => ({
-            ok: [f.replace(/\{[^}]*\}|\[[^\]]*\]/g, ""),
-                 f.replace(/[{}]/g, "").replace(/\[[^\]]*\]/g, "")].map(norm),
-            show: clean(f.replace(/[{}]/g, ""))
-        }))).filter(a => a.length));
+
+    const parseForm = f => ({
+        ok: [f.replace(/\{[^}]*\}|\[[^\]]*\]/g, ""),
+             f.replace(/[{}]/g, "").replace(/\[[^\]]*\]/g, "")].map(norm),
+        show: clean(f.replace(/[{}]/g, "")),
+        short: []
+    });
+    const groups = tmp.textContent.split("\n").map(clean).filter(Boolean).map(line => {
+        const visible = [], hidden = [], shortcuts = [];
+        line.split("|").map(clean).forEach(alt => {
+            if (alt.startsWith("^")) {
+                shortcuts.push(alt.slice(1).split(";").map(clean));
+                return;
+            }
+            const forms = alt.replace(/^~/, "").split(";").map(clean).filter(Boolean).map(parseForm);
+            if (forms.length) (alt.startsWith("~") ? hidden : visible).push(forms);
+        });
+        (visible[0] || []).forEach((f, k) => {
+            hidden.forEach(h => {
+                const source = h.length === 1 ? h[0] : h[k];
+                if (source) f.ok.push(...source.ok);
+            });
+            shortcuts.forEach(s => {
+                if (s[k] && s[k] !== "-") f.short.push(...parseForm(s[k]).ok);
+            });
+        });
+        return visible;
+    }).filter(g => g.length);
 
     const $ = id => document.getElementById(id);
     const input = $("guess"), feedback = $("feedback");
@@ -56,9 +78,15 @@
 
     function check(value) {
         let hit = 0;
-        groups.forEach((g, i) => g.forEach((a, j) => a.forEach((f, k) => {
-            if (f.ok.includes(value)) { found.add(i + "." + j + "." + k); hit++; }
-        })));
+        groups.forEach((g, i) => {
+            const started = g[0].some((f, k) => found.has(i + ".0." + k));
+            g.forEach((a, j) => a.forEach((f, k) => {
+                if (f.ok.includes(value) || (started && f.short.includes(value))) {
+                    found.add(i + "." + j + "." + k);
+                    hit++;
+                }
+            }));
+        });
         return hit;
     }
 

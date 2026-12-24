@@ -11,9 +11,10 @@
         .replace(/<br\s*\/?>/gi, "\n").replace(/<\/?(div|p|li)[^>]*>/gi, "\n");
     let found = new Set();
     try { found = new Set(JSON.parse(sessionStorage.getItem("anki_step_result") || "[]")); } catch (e) {}
-
     tmp.textContent.split("\n").map(s => s.trim()).filter(Boolean).forEach((line, i) => {
-        const alts = line.split("|").map(a => a.split(";").map(s => s.trim()).filter(Boolean));
+        const alts = line.split("|").map(a => a.trim()).filter(a => !/^[~^]/.test(a))
+            .map(a => a.split(";").map(s => s.trim()).filter(Boolean)).filter(a => a.length);
+        if (!alts.length) return;
         const solved = alts.some((a, j) => a.every((f, k) => found.has(i + "." + j + "." + k)));
         const row = document.createElement("div");
         alts.forEach((a, j) => {

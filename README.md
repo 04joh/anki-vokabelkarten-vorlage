@@ -66,22 +66,26 @@ Es regnet in Strömen. (de)
 Rückseite:
 
 ```
-[[It's]] raining, cats, and, dogs | ~It's pouring
+[[It's]] raining cats and dogs | ~It's pouring
 ```
 
 Am Anfang siehst du `It's _____ _____ _____ _____`. Die vier Wörter kannst du in beliebiger Reihenfolge eingeben. `It's pouring` wird auch akzeptiert und füllt alle Lücken, wird aber nie angezeigt.
 
 ## Alle Zeichen
 
-### Mehrere Antworten
+### Wörter und Antworten
 
 | Schreibweise | Bedeutung | Beispiel |
 |---|---|---|
+| Leerzeichen | jedes Wort zählt einzeln, Reihenfolge egal | `What do you want?` |
+| `_` | hält Wörter zusammen, sie zählen nur gemeinsam | `give_up` |
+| `=` | zeigt Teile zusammengeschrieben, jeder zählt auch einzeln | `Teilchen=beschleuniger` |
 | neue Zeile | jede Zeile musst du lösen | zwei Übersetzungen untereinander |
 | `\|` | Alternativen, eine vollständige reicht | `big \| large` |
-| `;` | alle Teile nötig, in der Lösung mit `;` | `go; went; gone` |
-| `,` | alle Teile nötig, in der Lösung nur mit Leerzeichen | `ice, cream` |
+| `;` | trennt Formen, alle sind nötig | `go; went; gone` |
 | `+` | gilt erst zusammen mit oder nach dem folgenden Wort | `das+ Haus` |
+
+Satzzeichen wie `, . ! ? :` werden angezeigt, beim Tippen aber ignoriert.
 
 ### Versteckte Eingaben
 
@@ -89,10 +93,10 @@ Diese stehen nach einem `|` und werden nie angezeigt.
 
 | Schreibweise | Bedeutung | Beispiel |
 |---|---|---|
-| `~` | Synonym, gilt sofort | `television \| ~TV` |
+| `~` | Synonym, gilt sofort und wird als ganze Wortgruppe eingegeben | `television \| ~TV` |
 | `^` | Kurzform, gilt erst nach einem richtigen Teil | `book; books \| ^-; s` |
 
-Bei `^` gehört jede Kurzform zum Teil an derselben Stelle. `-` bedeutet „keine Kurzform“. Im Beispiel tippst du erst `book` und dann nur noch `s`.
+Bei `~` und `^` trennt nur `;`. Jeder Abschnitt gehört zur Form an derselben Stelle. Ein `~` ohne `;` ersetzt die ganze Zeile. Bei `^` bedeutet `-` „keine Kurzform“: Im Beispiel tippst du erst `book` und dann nur noch `s`.
 
 ### Zusätze und Hinweise
 
@@ -102,11 +106,11 @@ Bei `^` gehört jede Kurzform zum Teil an derselben Stelle. `-` bedeutet „kein
 | `[ ]` | muss nicht getippt werden, erscheint mit dem gelösten Teil | `biscuit [British]` |
 | `[[Text]]` | von Anfang an sichtbar und bleibt | `[[I am]] hungry` |
 | `[[-Text]]` | verschwindet, wenn der folgende Teil gelöst ist | `[[-fruit:]] apple` |
-| `[[--Text]]` | verschwindet, wenn die ganze Zeile gelöst ist | `[[--two words]] ice, cream` |
+| `[[--Text]]` | verschwindet, wenn die ganze Zeile gelöst ist | `[[--two words]] ice cream` |
 
 Steht `[[-Text]]` am Zeilenende, bezieht es sich auf den Teil davor. Text mit `-` oder `--` erscheint nicht auf der Rückseite.
 
-Soll ein `,`, `;`, `+` oder `|` ganz normal im Text stehen, setz einen `\` davor, z. B. `Yes\, please`.
+Soll ein `;`, `+`, `_`, `=` oder `|` ganz normal im Text stehen, setz einen `\` davor, z. B. `1\+1`.
 
 ## Richtung und Sprachen
 

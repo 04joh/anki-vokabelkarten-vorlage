@@ -9,39 +9,54 @@
 
 <script>
 (function () {
-const norm = s => s.normalize("NFC").toLowerCase().replace(/[.,;!?]/g, " ").replace(/\s+/g, " ").trim();
+const norm = s => s.normalize("NFC").toLowerCase().replace(/[.,;:!?…"„“”]/g, " ").replace(/\s+/g, " ").trim();
 const forms = raw => {
     const base = raw.replace(/\[[^\]]*\]/g, "");
     return [base.replace(/\{[^}]*\}/g, ""), base.replace(/[{}]/g, "")].map(norm).filter(Boolean);
 };
 function parseLine(line) {
-    const re = /\[\[(-{0,2})([\s\S]*?)\]\]|\\([,;|+])|(\[[^\]]*\]|\{[^}]*\})|(\+)(?=\s|$)|([,;|])|([\s\S])/g;
+    const re = /\[\[(-{0,2})([\s\S]*?)\]\]|\\([,;|+_=~^])|(\[[^\]]*\]|\{[^}]*\})|(\+)(?=[\s,]|$)|([;|])|(\s)|(=)|(_)|([\s\S])/g;
     const alts = [];
-    let alt, buf, sep, m;
-    const newAlt = () => { alt = { kind: "", items: [], parts: [] }; alts.push(alt); buf = ""; sep = ""; };
+    let alt, buf, sep, seg, m;
+    const newAlt = () => { alt = { kind: "", items: [], parts: [] }; alts.push(alt); buf = ""; sep = ""; seg = 0; };
+    const real = () => norm(buf.replace(/\{[^}]*\}|\[[^\]]*\]/g, "")) !== "";
     const flush = lock => {
         const raw = buf.replace(/\s+/g, " ").trim();
         buf = "";
         if (!raw) return;
-        const p = { t: "part", raw, show: raw.replace(/[{}]/g, ""), ok: forms(raw), sep, lock, k: alt.parts.length };
+        const last = alt.parts[alt.parts.length - 1];
+        const word = norm(raw.replace(/\{[^}]*\}|\[[^\]]*\]/g, "")) !== "";
+        if (!word && last && last.seg === seg) {
+            last.raw += " " + raw;
+            last.show += " " + raw.replace(/[{}]/g, "");
+            return;
+        }
+        const p = { t: "part", raw, show: raw.replace(/[{}]/g, ""), ok: forms(raw), sep, lock, seg, k: alt.parts.length };
         alt.items.push(p);
         alt.parts.push(p);
+        sep = " ";
     };
     newAlt();
     while ((m = re.exec(line))) {
-        if (m[2] !== undefined) { flush(false); alt.items.push({ t: "note", text: m[2], mode: m[1].length }); sep = sep || " "; }
+        if (m[2] !== undefined) {
+            flush(false);
+            alt.items.push({ t: "note", text: m[2], mode: m[1].length });
+            sep = sep || " ";
+        }
         else if (m[3]) buf += m[3];
         else if (m[4]) buf += m[4];
-        else if (m[5]) { flush(true); sep = " "; }
+        else if (m[5]) flush(true);
         else if (m[6] === "|") { flush(false); newAlt(); }
-        else if (m[6]) { flush(false); sep = m[6] === ";" ? "; " : " "; }
-        else if ((m[7] === "~" || m[7] === "^") && !buf.trim() && !alt.items.length) alt.kind = m[7];
-        else buf += m[7];
+        else if (m[6]) { flush(false); seg++; sep = "; "; }
+        else if (m[7]) { if (!alt.kind && real()) flush(false); else buf += " "; }
+        else if (m[8]) { if (alt.kind) buf += m[8]; else { flush(false); sep = ""; } }
+        else if (m[9]) buf += " ";
+        else if ((m[10] === "~" || m[10] === "^") && !buf.trim() && !alt.items.length) alt.kind = m[10];
+        else buf += m[10];
     }
     flush(false);
-    const visible = alts.filter(a => !a.kind && a.items.length);
     return {
-        visible,
+        visible: alts.filter(a => !a.kind && a.items.length),
         synonyms: alts.filter(a => a.kind === "~" && a.parts.length),
         shortcuts: alts.filter(a => a.kind === "^")
     };
@@ -63,24 +78,37 @@ function createGame(groups) {
             const g = groups[i];
             for (let j = 0; j < g.visible.length; j++) {
                 const parts = g.visible[j].parts;
-                if (j === 0) {
-                    const whole = g.synonyms.find(s => s.parts.length === 1 && parts.length > 1 && s.parts[0].ok.includes(value));
-                    if (whole && !solved(i)) return { ids: parts.map(p => id(i, j, p)) };
-                }
+                const open = list => list.filter(p => !found.has(id(i, j, p))).map(p => id(i, j, p));
                 const started = parts.some(p => !p.lock && found.has(id(i, j, p)));
+                if (j === 0) {
+                    for (const s of g.synonyms) for (const q of s.parts) {
+                        if (!q.ok.includes(value)) continue;
+                        const ids = open(s.parts.length === 1 ? parts : parts.filter(p => p.seg === q.seg));
+                        if (ids.length && !solved(i)) return { ids };
+                        done = true;
+                    }
+                }
+                for (let a = 0; a < parts.length; a++) {
+                    let b = a, word = parts[a].ok[0];
+                    while (parts[b + 1] && parts[b + 1].sep === "") word += parts[++b].ok[0];
+                    if (b > a && word === value) {
+                        const ids = open(parts.slice(a, b + 1));
+                        if (ids.length && !solved(i)) return { ids };
+                        done = true;
+                    }
+                }
                 for (const p of parts) {
-                    const syn = j === 0 && g.synonyms.some(s => {
-                        const q = s.parts.length === 1 && parts.length === 1 ? s.parts[0] : s.parts.length > 1 ? s.parts[p.k] : null;
-                        return q && q.ok.includes(value);
-                    });
-                    const full = p.ok.includes(value) || syn;
-                    const abbr = j === 0 && g.shortcuts.some(s => s.parts[p.k] && s.parts[p.k].raw !== "-" && s.parts[p.k].ok.includes(value));
-                    if (!full && !abbr) continue;
+                    if (!p.ok.includes(value)) continue;
                     if (found.has(id(i, j, p)) || solved(i)) { done = true; continue; }
                     const next = parts[p.k + 1];
                     if (p.lock && next && !found.has(id(i, j, next))) { locked = true; continue; }
-                    if (full) return { ids: [id(i, j, p)] };
-                    if (started && !short) short = { ids: [id(i, j, p)] };
+                    return { ids: [id(i, j, p)] };
+                }
+                if (j === 0 && started && !short && !solved(i)) {
+                    for (const s of g.shortcuts) for (const q of s.parts) {
+                        const ids = open(parts.filter(p => p.seg === q.seg));
+                        if (!short && q.raw !== "-" && q.ok.includes(value) && ids.length) short = { ids: [ids[ids.length - 1]] };
+                    }
                 }
             }
         }
@@ -139,7 +167,9 @@ function lineText(i, j) {
     let out = "";
     a.items.forEach((x, n) => {
         if (x.t === "part") {
-            out += (out ? x.sep || " " : "") + (G.found.has(G.id(i, j, x)) ? x.show : "_____");
+            const ok = G.found.has(G.id(i, j, x));
+            const gap = x.sep === "" && !ok && out.endsWith("_") ? "·" : x.sep;
+            out += (out ? gap : "") + (ok ? x.show : "_____");
             return;
         }
         const target = a.items.slice(n + 1).find(y => y.t === "part") || a.items.slice(0, n).reverse().find(y => y.t === "part");

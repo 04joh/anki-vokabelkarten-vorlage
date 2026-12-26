@@ -6,39 +6,54 @@
 
 <script>
 (function () {
-const norm = s => s.normalize("NFC").toLowerCase().replace(/[.,;!?]/g, " ").replace(/\s+/g, " ").trim();
+const norm = s => s.normalize("NFC").toLowerCase().replace(/[.,;:!?…"„“”]/g, " ").replace(/\s+/g, " ").trim();
 const forms = raw => {
     const base = raw.replace(/\[[^\]]*\]/g, "");
     return [base.replace(/\{[^}]*\}/g, ""), base.replace(/[{}]/g, "")].map(norm).filter(Boolean);
 };
 function parseLine(line) {
-    const re = /\[\[(-{0,2})([\s\S]*?)\]\]|\\([,;|+])|(\[[^\]]*\]|\{[^}]*\})|(\+)(?=\s|$)|([,;|])|([\s\S])/g;
+    const re = /\[\[(-{0,2})([\s\S]*?)\]\]|\\([,;|+_=~^])|(\[[^\]]*\]|\{[^}]*\})|(\+)(?=[\s,]|$)|([;|])|(\s)|(=)|(_)|([\s\S])/g;
     const alts = [];
-    let alt, buf, sep, m;
-    const newAlt = () => { alt = { kind: "", items: [], parts: [] }; alts.push(alt); buf = ""; sep = ""; };
+    let alt, buf, sep, seg, m;
+    const newAlt = () => { alt = { kind: "", items: [], parts: [] }; alts.push(alt); buf = ""; sep = ""; seg = 0; };
+    const real = () => norm(buf.replace(/\{[^}]*\}|\[[^\]]*\]/g, "")) !== "";
     const flush = lock => {
         const raw = buf.replace(/\s+/g, " ").trim();
         buf = "";
         if (!raw) return;
-        const p = { t: "part", raw, show: raw.replace(/[{}]/g, ""), ok: forms(raw), sep, lock, k: alt.parts.length };
+        const last = alt.parts[alt.parts.length - 1];
+        const word = norm(raw.replace(/\{[^}]*\}|\[[^\]]*\]/g, "")) !== "";
+        if (!word && last && last.seg === seg) {
+            last.raw += " " + raw;
+            last.show += " " + raw.replace(/[{}]/g, "");
+            return;
+        }
+        const p = { t: "part", raw, show: raw.replace(/[{}]/g, ""), ok: forms(raw), sep, lock, seg, k: alt.parts.length };
         alt.items.push(p);
         alt.parts.push(p);
+        sep = " ";
     };
     newAlt();
     while ((m = re.exec(line))) {
-        if (m[2] !== undefined) { flush(false); alt.items.push({ t: "note", text: m[2], mode: m[1].length }); sep = sep || " "; }
+        if (m[2] !== undefined) {
+            flush(false);
+            alt.items.push({ t: "note", text: m[2], mode: m[1].length });
+            sep = sep || " ";
+        }
         else if (m[3]) buf += m[3];
         else if (m[4]) buf += m[4];
-        else if (m[5]) { flush(true); sep = " "; }
+        else if (m[5]) flush(true);
         else if (m[6] === "|") { flush(false); newAlt(); }
-        else if (m[6]) { flush(false); sep = m[6] === ";" ? "; " : " "; }
-        else if ((m[7] === "~" || m[7] === "^") && !buf.trim() && !alt.items.length) alt.kind = m[7];
-        else buf += m[7];
+        else if (m[6]) { flush(false); seg++; sep = "; "; }
+        else if (m[7]) { if (!alt.kind && real()) flush(false); else buf += " "; }
+        else if (m[8]) { if (alt.kind) buf += m[8]; else { flush(false); sep = ""; } }
+        else if (m[9]) buf += " ";
+        else if ((m[10] === "~" || m[10] === "^") && !buf.trim() && !alt.items.length) alt.kind = m[10];
+        else buf += m[10];
     }
     flush(false);
-    const visible = alts.filter(a => !a.kind && a.items.length);
     return {
-        visible,
+        visible: alts.filter(a => !a.kind && a.items.length),
         synonyms: alts.filter(a => a.kind === "~" && a.parts.length),
         shortcuts: alts.filter(a => a.kind === "^")
     };
@@ -68,10 +83,10 @@ groups.forEach((g, i) => {
         let n = 0;
         a.items.forEach(x => {
             if (x.t === "note" && x.mode) return;
-            if (n++) row.append(x.sep || " ");
+            if (n++) row.append(x.t === "note" ? " " : x.sep);
             if (x.t === "note") return span(row, x.text);
             const ok = has(j, x);
-            span(row, (ok ? "✓ " : solved ? "" : "✗ ") + x.show, ok ? "#16803c" : solved ? "gray" : "#d93025");
+            span(row, (ok ? (a.parts.filter(p => p.seg === x.seg).length === 1 ? "✓ " : "") : solved ? "" : "✗ ") + x.show, ok ? "#16803c" : solved ? "gray" : "#d93025");
         });
     });
     box.appendChild(row);

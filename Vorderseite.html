@@ -9,125 +9,200 @@
 
 <script>
 (function () {
+const norm = s => s.normalize("NFC").toLowerCase().replace(/[.,;!?]/g, " ").replace(/\s+/g, " ").trim();
+const forms = raw => {
+    const base = raw.replace(/\[[^\]]*\]/g, "");
+    return [base.replace(/\{[^}]*\}/g, ""), base.replace(/[{}]/g, "")].map(norm).filter(Boolean);
+};
+function parseLine(line) {
+    const re = /\[\[(-{0,2})([\s\S]*?)\]\]|\\([,;|+])|(\[[^\]]*\]|\{[^}]*\})|(\+)(?=\s|$)|([,;|])|([\s\S])/g;
+    const alts = [];
+    let alt, buf, sep, m;
+    const newAlt = () => { alt = { kind: "", items: [], parts: [] }; alts.push(alt); buf = ""; sep = ""; };
+    const flush = lock => {
+        const raw = buf.replace(/\s+/g, " ").trim();
+        buf = "";
+        if (!raw) return;
+        const p = { t: "part", raw, show: raw.replace(/[{}]/g, ""), ok: forms(raw), sep, lock, k: alt.parts.length };
+        alt.items.push(p);
+        alt.parts.push(p);
+    };
+    newAlt();
+    while ((m = re.exec(line))) {
+        if (m[2] !== undefined) { flush(false); alt.items.push({ t: "note", text: m[2], mode: m[1].length }); sep = sep || " "; }
+        else if (m[3]) buf += m[3];
+        else if (m[4]) buf += m[4];
+        else if (m[5]) { flush(true); sep = " "; }
+        else if (m[6] === "|") { flush(false); newAlt(); }
+        else if (m[6]) { flush(false); sep = m[6] === ";" ? "; " : " "; }
+        else if ((m[7] === "~" || m[7] === "^") && !buf.trim() && !alt.items.length) alt.kind = m[7];
+        else buf += m[7];
+    }
+    flush(false);
+    const visible = alts.filter(a => !a.kind && a.items.length);
+    return {
+        visible,
+        synonyms: alts.filter(a => a.kind === "~" && a.parts.length),
+        shortcuts: alts.filter(a => a.kind === "^")
+    };
+}
+function parseField(el) {
     const tmp = document.createElement("div");
-    tmp.innerHTML = document.getElementById("raw-answers").innerHTML
-        .replace(/<br\s*\/?>/gi, "\n").replace(/<\/?(div|p|li)[^>]*>/gi, "\n");
-    const clean = s => s.replace(/\s+/g, " ").trim();
-    const norm = s => clean(s.normalize("NFC").toLowerCase());
-
-    const parseForm = f => ({
-        ok: [f.replace(/\{[^}]*\}|\[[^\]]*\]/g, ""),
-             f.replace(/[{}]/g, "").replace(/\[[^\]]*\]/g, "")].map(norm),
-        show: clean(f.replace(/[{}]/g, "")),
-        short: []
-    });
-    const split = s => {
-        const t = s.split(/([;,])(?![^\[{]*[\]}])/);
-        return t.filter((x, i) => i % 2 === 0)
-            .map((x, i) => ({ text: clean(x), secret: t[2 * i + 1] === "," }))
-            .filter(x => x.text);
-    };
-    const groups = tmp.textContent.split("\n").map(clean).filter(Boolean).map(line => {
-        const visible = [], hidden = [], shortcuts = [];
-        line.split("|").map(clean).forEach(alt => {
-            if (alt.startsWith("^")) {
-                shortcuts.push(split(alt.slice(1)).map(p => p.text));
-                return;
-            }
-            const forms = split(alt.replace(/^~/, ""))
-                .map(p => ({ ...parseForm(p.text), secret: p.secret }));
-            if (forms.length) (alt.startsWith("~") ? hidden : visible).push(forms);
-        });
-        (visible[0] || []).forEach((f, k) => {
-            hidden.forEach(h => {
-                const source = h.length === 1 ? h[0] : h[k];
-                if (source) f.ok.push(...source.ok);
-            });
-            shortcuts.forEach(s => {
-                if (s[k] && s[k] !== "-") f.short.push(...parseForm(s[k]).ok);
-            });
-        });
-        return visible;
-    }).filter(g => g.length);
-
-    const $ = id => document.getElementById(id);
-    const input = $("guess"), feedback = $("feedback");
+    tmp.innerHTML = el.innerHTML.replace(/<br\s*\/?>/gi, "\n").replace(/<\/?(div|p|li)[^>]*>/gi, "\n");
+    return tmp.textContent.split("\n").map(s => s.trim()).filter(Boolean).map(parseLine).filter(g => g.visible.length);
+}
+function createGame(groups) {
     const found = new Set();
-    let finished = false;
-    const solved = (g, i) => g.some((a, j) => a.every((f, k) => found.has(i + "." + j + "." + k)));
+    const id = (i, j, p) => i + "." + j + "." + p.k;
+    const complete = (i, j) => groups[i].visible[j].parts.every(p => found.has(id(i, j, p)));
+    const solved = i => groups[i].visible.some((a, j) => complete(i, j));
 
-    function render() {
-        $("progress").textContent = groups.filter(solved).length + " von " + groups.length + " vollständig";
-        $("found-list").textContent = "";
-        groups.forEach((g, i) => {
-            const parts = g.map((a, j) => a.some((f, k) => found.has(i + "." + j + "." + k))
-                ? a.map((f, k) => (found.has(i + "." + j + "." + k) ? f.show : "_____")
-                    + (k === a.length - 1 ? "" : f.secret ? " " : "; ")).join("")
-                : null).filter(Boolean);
-            const row = document.createElement("div");
-            row.style.padding = "6px";
-            row.textContent = solved(g, i) ? "✅ " + parts.join(" | ")
-                : parts.length ? "🟨 " + parts.join(" | ")
-                : "⬜ " + (g[0].length > 1 ? g[0].length + " Formen gesucht" : "Noch nicht gefunden");
-            $("found-list").appendChild(row);
-        });
-        try { sessionStorage.setItem("anki_step_result", JSON.stringify(Array.from(found))); } catch (e) {}
-    }
-
-    function finish() {
-        if (finished) return;
-        finished = true;
-        input.disabled = true;
-        $("giveup").style.display = "none";
-        if (typeof pycmd === "function") pycmd("ans");
-        else if (typeof showAnswer === "function") showAnswer();
-        else feedback.textContent = "Tippe auf „Antwort anzeigen“.";
-    }
-
-    function check(value) {
-        let hit = 0;
-        groups.forEach((g, i) => {
-            const started = g[0].some((f, k) => !f.secret && found.has(i + ".0." + k));
-            g.forEach((a, j) => a.forEach((f, k) => {
-                if (f.ok.includes(value) || (started && f.short.includes(value))) {
-                    found.add(i + "." + j + "." + k);
-                    hit++;
+    function candidate(value) {
+        let short = null, locked = false, done = false;
+        for (let i = 0; i < groups.length; i++) {
+            const g = groups[i];
+            for (let j = 0; j < g.visible.length; j++) {
+                const parts = g.visible[j].parts;
+                if (j === 0) {
+                    const whole = g.synonyms.find(s => s.parts.length === 1 && parts.length > 1 && s.parts[0].ok.includes(value));
+                    if (whole && !solved(i)) return { ids: parts.map(p => id(i, j, p)) };
                 }
-            }));
-        });
-        return hit;
+                const started = parts.some(p => !p.lock && found.has(id(i, j, p)));
+                for (const p of parts) {
+                    const syn = j === 0 && g.synonyms.some(s => {
+                        const q = s.parts.length === 1 && parts.length === 1 ? s.parts[0] : s.parts.length > 1 ? s.parts[p.k] : null;
+                        return q && q.ok.includes(value);
+                    });
+                    const full = p.ok.includes(value) || syn;
+                    const abbr = j === 0 && g.shortcuts.some(s => s.parts[p.k] && s.parts[p.k].raw !== "-" && s.parts[p.k].ok.includes(value));
+                    if (!full && !abbr) continue;
+                    if (found.has(id(i, j, p)) || solved(i)) { done = true; continue; }
+                    const next = parts[p.k + 1];
+                    if (p.lock && next && !found.has(id(i, j, next))) { locked = true; continue; }
+                    if (full) return { ids: [id(i, j, p)] };
+                    if (started && !short) short = { ids: [id(i, j, p)] };
+                }
+            }
+        }
+        return short || { locked, done };
     }
 
-    input.onkeydown = e => {
-        if (e.key !== "Enter" || e.isComposing) return;
-        e.preventDefault();
-        const value = norm(input.value);
-        if (!value) return;
-        let hit = check(value);
-        if (!hit) {
-            const rest = " " + clean(value.replace(/[.,;!?]/g, " ")) + " ";
-            groups.forEach(g => g.forEach(a => {
-                if (!a.some(f => f.secret)) return;
-                a.forEach(f => f.ok.slice(0, 2).forEach(x => {
-                    if (x && rest.includes(" " + x + " ")) hit += check(x);
-                }));
-            }));
+    function enter(text) {
+        const words = norm(text).split(" ").filter(Boolean);
+        let hits = 0, done = false;
+        const waiting = [], wrong = [];
+        for (let a = 0; a < words.length;) {
+            let step = 0, locked = null;
+            for (let b = words.length; b > a && !step; b--) {
+                const value = words.slice(a, b).join(" ");
+                const c = candidate(value);
+                if (c.ids) { c.ids.forEach(x => found.add(x)); hits++; step = b - a; }
+                else if (c.locked && !locked) locked = { value, n: b - a };
+                else if (c.done) { done = true; step = b - a; }
+            }
+            if (!step && locked) { waiting.push(locked.value); step = locked.n; }
+            if (!step) { wrong.push(words[a]); step = 1; }
+            a += step;
         }
-        feedback.textContent = hit ? "✓ Richtig!" : "✗ Nicht richtig.";
-        feedback.style.color = hit ? "green" : "red";
-        input.value = "";
-        render();
-        if (groups.every(solved)) finish();
-    };
-    document.onkeydown = e => {
-        if (e.key === "Tab" && !finished && $("guess") === input) { e.preventDefault(); finish(); }
-    };
-    $("giveup").onclick = finish;
+        const locked = waiting.filter(value => {
+            const c = candidate(value);
+            if (!c.ids) return true;
+            c.ids.forEach(x => found.add(x));
+            hits++;
+            return false;
+        });
+        return { hits, done, locked, wrong };
+    }
 
-    try { sessionStorage.removeItem("anki_step_result"); } catch (e) {}
-    if (!groups.length) { feedback.textContent = "Keine Antworten gefunden."; return; }
+    function distanceOne(a, b) {
+        if (a === b || Math.abs(a.length - b.length) > 1) return false;
+        let s = 0;
+        while (s < a.length && a[s] === b[s]) s++;
+        const x = a.length >= b.length ? 1 : 0, y = b.length >= a.length ? 1 : 0;
+        return a.slice(s + x) === b.slice(s + y);
+    }
+    const near = text => groups.some((g, i) => !solved(i) && g.visible.some((a, j) =>
+        a.parts.some(p => !found.has(id(i, j, p)) && p.ok.some(o => o.length > 2 && distanceOne(o, norm(text))))));
+
+    return { found, id, solved, enter, near };
+}
+const $ = x => document.getElementById(x);
+const groups = parseField($("raw-answers"));
+const G = createGame(groups);
+const input = $("guess"), feedback = $("feedback");
+const mistakes = [];
+let finished = false;
+const all = () => groups.every((g, i) => !g.visible.some(a => a.parts.length) || G.solved(i));
+
+function lineText(i, j) {
+    const a = groups[i].visible[j];
+    let out = "";
+    a.items.forEach((x, n) => {
+        if (x.t === "part") {
+            out += (out ? x.sep || " " : "") + (G.found.has(G.id(i, j, x)) ? x.show : "_____");
+            return;
+        }
+        const target = a.items.slice(n + 1).find(y => y.t === "part") || a.items.slice(0, n).reverse().find(y => y.t === "part");
+        const gone = x.mode === 1 ? target && G.found.has(G.id(i, j, target)) : x.mode === 2 && G.solved(i);
+        if (!gone) out += (out ? " " : "") + x.text;
+    });
+    return out;
+}
+function render() {
+    const counted = groups.map((g, i) => i).filter(i => groups[i].visible.some(a => a.parts.length));
+    $("progress").textContent = counted.filter(G.solved).length + " von " + counted.length + " vollständig";
+    $("found-list").textContent = "";
+    groups.forEach((g, i) => {
+        const started = g.visible.map((a, j) => j).filter(j => g.visible[j].parts.some(p => G.found.has(G.id(i, j, p))));
+        const notes = g.visible[0].items.some(x => x.t === "note");
+        const count = g.visible[0].parts.length;
+        const row = document.createElement("div");
+        row.style.padding = "6px";
+        if (!count) row.textContent = lineText(i, 0);
+        else if (started.length) row.textContent = (G.solved(i) ? "✅ " : "🟨 ") + started.map(j => lineText(i, j)).join(" | ");
+        else row.textContent = "⬜ " + (notes ? lineText(i, 0) : count > 1 ? count + " Teile gesucht" : "Noch nicht gefunden");
+        $("found-list").appendChild(row);
+    });
+    try {
+        sessionStorage.setItem("anki_step_result", JSON.stringify({ found: Array.from(G.found), mistakes }));
+    } catch (e) {}
+}
+function finish() {
+    if (finished) return;
+    finished = true;
+    input.disabled = true;
+    $("giveup").style.display = "none";
+    if (typeof pycmd === "function") pycmd("ans");
+    else if (typeof showAnswer === "function") showAnswer();
+    else feedback.textContent = "Tippe auf „Antwort anzeigen“.";
+}
+input.onkeydown = e => {
+    if (e.key !== "Enter" || e.isComposing) return;
+    e.preventDefault();
+    const value = input.value.trim();
+    if (!value) return;
+    const near = G.near(value);
+    const r = G.enter(value);
+    let msg, color = "red";
+    if (r.hits) { msg = "✓ Richtig!" + (r.wrong.length ? " Nicht erkannt: " + r.wrong.join(", ") : ""); color = "green"; }
+    else if (r.locked.length) { msg = "Erst das Wort, dann der Artikel."; color = "orange"; }
+    else if (near) { msg = "Knapp daneben!"; color = "orange"; }
+    else if (r.done && !r.wrong.length) { msg = "Das hast du schon."; color = "orange"; }
+    else msg = "✗ Nicht richtig.";
+    if (r.wrong.length) mistakes.push(value);
+    feedback.textContent = msg;
+    feedback.style.color = color;
+    input.value = "";
     render();
-    input.focus();
+    if (all()) finish();
+};
+document.onkeydown = e => {
+    if (e.key === "Tab" && !finished && $("guess") === input) { e.preventDefault(); finish(); }
+};
+$("giveup").onclick = finish;
+try { sessionStorage.removeItem("anki_step_result"); } catch (e) {}
+if (!groups.length) feedback.textContent = "Keine Antworten gefunden.";
+else { render(); input.focus(); }
 })();
 </script>
 <script>

@@ -6,41 +6,82 @@
 
 <script>
 (function () {
+const norm = s => s.normalize("NFC").toLowerCase().replace(/[.,;!?]/g, " ").replace(/\s+/g, " ").trim();
+const forms = raw => {
+    const base = raw.replace(/\[[^\]]*\]/g, "");
+    return [base.replace(/\{[^}]*\}/g, ""), base.replace(/[{}]/g, "")].map(norm).filter(Boolean);
+};
+function parseLine(line) {
+    const re = /\[\[(-{0,2})([\s\S]*?)\]\]|\\([,;|+])|(\[[^\]]*\]|\{[^}]*\})|(\+)(?=\s|$)|([,;|])|([\s\S])/g;
+    const alts = [];
+    let alt, buf, sep, m;
+    const newAlt = () => { alt = { kind: "", items: [], parts: [] }; alts.push(alt); buf = ""; sep = ""; };
+    const flush = lock => {
+        const raw = buf.replace(/\s+/g, " ").trim();
+        buf = "";
+        if (!raw) return;
+        const p = { t: "part", raw, show: raw.replace(/[{}]/g, ""), ok: forms(raw), sep, lock, k: alt.parts.length };
+        alt.items.push(p);
+        alt.parts.push(p);
+    };
+    newAlt();
+    while ((m = re.exec(line))) {
+        if (m[2] !== undefined) { flush(false); alt.items.push({ t: "note", text: m[2], mode: m[1].length }); sep = sep || " "; }
+        else if (m[3]) buf += m[3];
+        else if (m[4]) buf += m[4];
+        else if (m[5]) { flush(true); sep = " "; }
+        else if (m[6] === "|") { flush(false); newAlt(); }
+        else if (m[6]) { flush(false); sep = m[6] === ";" ? "; " : " "; }
+        else if ((m[7] === "~" || m[7] === "^") && !buf.trim() && !alt.items.length) alt.kind = m[7];
+        else buf += m[7];
+    }
+    flush(false);
+    const visible = alts.filter(a => !a.kind && a.items.length);
+    return {
+        visible,
+        synonyms: alts.filter(a => a.kind === "~" && a.parts.length),
+        shortcuts: alts.filter(a => a.kind === "^")
+    };
+}
+function parseField(el) {
     const tmp = document.createElement("div");
-    tmp.innerHTML = document.getElementById("raw-answers").innerHTML
-        .replace(/<br\s*\/?>/gi, "\n").replace(/<\/?(div|p|li)[^>]*>/gi, "\n");
-    let found = new Set();
-    try { found = new Set(JSON.parse(sessionStorage.getItem("anki_step_result") || "[]")); } catch (e) {}
-    const comma = /,(?![^\[{]*[\]}])/, semi = /;(?![^\[{]*[\]}])/;
-    tmp.textContent.split("\n").map(s => s.trim()).filter(Boolean).forEach((line, i) => {
-        const alts = line.split("|").map(a => a.trim()).filter(a => a && !/^[~^]/.test(a))
-            .map(a => {
-                let k = 0;
-                return a.split(semi)
-                    .map(u => u.split(comma).map(s => s.trim()).filter(Boolean)
-                        .map(text => ({ text, k: k++ })))
-                    .filter(u => u.length);
-            });
-        if (!alts.length) return;
-        const has = (j, p) => found.has(i + "." + j + "." + p.k);
-        const solved = alts.some((a, j) => a.every(u => u.every(p => has(j, p))));
-        const row = document.createElement("div");
-        alts.forEach((a, j) => {
-            if (j) row.append(" | ");
-            a.forEach((u, n) => {
-                if (n) row.append("; ");
-                u.forEach((p, m) => {
-                    if (m) row.append(" ");
-                    const ok = has(j, p);
-                    const span = document.createElement("span");
-                    span.textContent = (ok ? "" : solved ? "" : "✗ ") + p.text.replace(/[{}]/g, "");
-                    span.style.color = ok ? "#16803c" : solved ? "gray" : "#d93025";
-                    row.appendChild(span);
-                });
-            });
+    tmp.innerHTML = el.innerHTML.replace(/<br\s*\/?>/gi, "\n").replace(/<\/?(div|p|li)[^>]*>/gi, "\n");
+    return tmp.textContent.split("\n").map(s => s.trim()).filter(Boolean).map(parseLine).filter(g => g.visible.length);
+}
+const groups = parseField(document.getElementById("raw-answers"));
+let state = {};
+try { state = JSON.parse(sessionStorage.getItem("anki_step_result") || "{}"); } catch (e) {}
+const found = new Set(state.found || []);
+const box = document.getElementById("solutions");
+const span = (row, text, color) => {
+    const s = document.createElement("span");
+    s.textContent = text;
+    if (color) s.style.color = color;
+    row.appendChild(s);
+};
+groups.forEach((g, i) => {
+    const has = (j, p) => found.has(i + "." + j + "." + p.k);
+    const solved = g.visible.some((a, j) => a.parts.every(p => has(j, p)));
+    const row = document.createElement("div");
+    g.visible.forEach((a, j) => {
+        if (j) row.append(" | ");
+        let n = 0;
+        a.items.forEach(x => {
+            if (x.t === "note" && x.mode) return;
+            if (n++) row.append(x.sep || " ");
+            if (x.t === "note") return span(row, x.text);
+            const ok = has(j, x);
+            span(row, (ok ? "✓ " : solved ? "" : "✗ ") + x.show, ok ? "#16803c" : solved ? "gray" : "#d93025");
         });
-        document.getElementById("solutions").appendChild(row);
     });
+    box.appendChild(row);
+});
+if (state.mistakes && state.mistakes.length) {
+    const row = document.createElement("div");
+    row.style.cssText = "font-size:16px; opacity:.6; margin-top:15px;";
+    row.textContent = "Fehlversuche: " + state.mistakes.join(" · ");
+    box.appendChild(row);
+}
 })();
 </script>
 <script>

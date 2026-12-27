@@ -79,7 +79,7 @@ function createGame(groups) {
             for (let j = 0; j < g.visible.length; j++) {
                 const parts = g.visible[j].parts;
                 const open = list => list.filter(p => !found.has(id(i, j, p))).map(p => id(i, j, p));
-                const started = parts.some(p => !p.lock && found.has(id(i, j, p)));
+                const started = parts.filter(p => p.seg === 0).every(p => found.has(id(i, j, p)));
                 if (j === 0) {
                     for (const s of g.synonyms) for (const q of s.parts) {
                         if (!q.ok.includes(value)) continue;
@@ -115,16 +115,50 @@ function createGame(groups) {
         return short || { locked, done };
     }
 
+    const nouns = [];
+    groups.forEach((g, i) => g.visible.forEach((v, j) => v.parts.forEach((p, k) => {
+        if (p.lock && v.parts[k + 1]) nouns.push({ i, art: p, noun: v.parts[k + 1], a: id(i, j, p), n: id(i, j, v.parts[k + 1]) });
+    })));
+    const isArticle = x => nouns.some(q => q.art.ok.includes(x));
+    const waitingFor = q => !found.has(q.a) && found.has(q.n) && !solved(q.i);
+    const target = () => nouns.find(waitingFor);
+
     function enter(text) {
         const words = norm(text).split(" ").filter(Boolean);
         let hits = 0, done = false;
         const waiting = [], wrong = [];
+        let last = null, article = false;
         for (let a = 0; a < words.length;) {
+            const x = words[a];
+            const phrase = words.slice(a).some((w, n) => n && groups.some(g => g.synonyms.some(s => s.parts.some(p => p.ok.includes(words.slice(a, a + n + 1).join(" "))))));
+            if (isArticle(x) && !phrase) {
+                let matches = [], end = 0;
+                for (let b = words.length; b > a + 1 && !matches.length; b--) {
+                    matches = nouns.filter(q => q.noun.ok.includes(words.slice(a + 1, b).join(" ")));
+                    end = b;
+                }
+                if (matches.length) {
+                    const good = matches.filter(q => q.art.ok.includes(x));
+                    const q = good.find(q => !found.has(q.a) && !solved(q.i));
+                    if (q) { found.add(q.a); found.add(q.n); hits++; a = end; continue; }
+                    if (good.length) done = true;
+                    else { wrong.push(x); article = true; }
+                    a++;
+                    continue;
+                }
+                const t = last && waitingFor(last) ? last : target();
+                if (t) {
+                    if (t.art.ok.includes(x)) { found.add(t.a); hits++; }
+                    else { wrong.push(x); article = true; }
+                    a++;
+                    continue;
+                }
+            }
             let step = 0, locked = null;
             for (let b = words.length; b > a && !step; b--) {
                 const value = words.slice(a, b).join(" ");
                 const c = candidate(value);
-                if (c.ids) { c.ids.forEach(x => found.add(x)); hits++; step = b - a; }
+                if (c.ids) { c.ids.forEach(x => found.add(x)); last = nouns.find(q => c.ids.includes(q.n)) || last; hits++; step = b - a; }
                 else if (c.locked && !locked) locked = { value, n: b - a };
                 else if (c.done) { done = true; step = b - a; }
             }
@@ -139,7 +173,7 @@ function createGame(groups) {
             hits++;
             return false;
         });
-        return { hits, done, locked, wrong };
+        return { hits, done, locked, wrong, article };
     }
 
     function distanceOne(a, b) {
@@ -152,7 +186,7 @@ function createGame(groups) {
     const near = text => groups.some((g, i) => !solved(i) && g.visible.some((a, j) =>
         a.parts.some(p => !found.has(id(i, j, p)) && p.ok.some(o => o.length > 2 && distanceOne(o, norm(text))))));
 
-    return { found, id, solved, enter, near };
+    return { found, id, solved, enter, near, target };
 }
 const $ = x => document.getElementById(x);
 const groups = parseField($("raw-answers"));
@@ -169,7 +203,8 @@ function lineText(i, j) {
         if (x.t === "part") {
             const ok = G.found.has(G.id(i, j, x));
             const gap = x.sep === "" && !ok && out.endsWith("_") ? "·" : x.sep;
-            out += (out ? gap : "") + (ok ? x.show : "_____");
+            const t = G.target();
+            out += (out ? gap : "") + (ok ? x.show : t && t.a === G.id(i, j, x) ? "❓" : "_____");
             return;
         }
         const target = a.items.slice(n + 1).find(y => y.t === "part") || a.items.slice(0, n).reverse().find(y => y.t === "part");
@@ -214,12 +249,15 @@ input.onkeydown = e => {
     const near = G.near(value);
     const r = G.enter(value);
     let msg, color = "red";
-    if (r.hits) { msg = "✓ Richtig!" + (r.wrong.length ? " Nicht erkannt: " + r.wrong.join(", ") : ""); color = "green"; }
+    const bad = r.wrong.concat(r.locked);
+    if (r.hits && !bad.length) { msg = "✓ Richtig!"; color = "green"; }
+    else if (r.hits) { msg = "Teilweise richtig. Falsch: " + bad.join(", "); color = "orange"; }
+    else if (r.article) msg = "✗ Falscher Artikel.";
     else if (r.locked.length) { msg = "Erst das Wort, dann der Artikel."; color = "orange"; }
     else if (near) { msg = "Knapp daneben!"; color = "orange"; }
     else if (r.done && !r.wrong.length) { msg = "Das hast du schon."; color = "orange"; }
     else msg = "✗ Nicht richtig.";
-    if (r.wrong.length) mistakes.push(value);
+    if (bad.length) mistakes.push(value);
     feedback.textContent = msg;
     feedback.style.color = color;
     input.value = "";

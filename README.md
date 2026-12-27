@@ -112,6 +112,13 @@ Steht `[[-Text]]` am Zeilenende, bezieht es sich auf den Teil davor. Text mit `-
 
 Soll ein `;`, `+`, `_`, `=` oder `|` ganz normal im Text stehen, setz einen `\` davor, z. B. `1\+1`.
 
+### Regeln für Artikel und Kurzformen
+
+- Gibst du Artikel und Wort zusammen ein, muss der Artikel zu diesem Wort passen.
+- Ein einzelner Artikel gilt für das oberste gefundene Wort, dem er noch fehlt (markiert mit ❓).
+- Kurzformen mit `^` gelten erst, wenn die erste Form vollständig ist, inklusive Artikel.
+- Jede Eingabe mit falschen Teilen erscheint auf der Rückseite unter „Fehlversuche“.
+
 ## Richtung und Sprachen
 
 Schreib das Kürzel der Sprache auf die Vorderseite. Bei `(de)` wird in die Sprache des Stapels übersetzt, bei allen anderen Kürzeln ins Deutsche.
